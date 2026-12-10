@@ -1,0 +1,22 @@
+<?php
+
+declare(strict_types=1);
+
+return [
+    'enabled' => (bool) env('CROWD_ENABLED', true),
+    'url' => env('CROWD_URL'),
+    'token' => env('CROWD_TOKEN'),
+    'reporting_interval' => (int) env('CROWD_REPORTING_INTERVAL', 60),
+    'cache_store' => env('CROWD_CACHE_STORE'),
+    'queue_connection' => env('CROWD_QUEUE_CONNECTION'),
+    'queue' => env('CROWD_QUEUE', 'default'),
+    'connect_timeout' => (int) env('CROWD_CONNECT_TIMEOUT', 2),
+    'timeout' => (int) env('CROWD_TIMEOUT', 5),
+    'max_report_age' => (int) env('CROWD_MAX_REPORT_AGE', 300),
+    'retry_attempts' => 4,
+    'retry_backoff' => [5, 10, 20],
+    'guards' => [null],
+    'excluded_routes' => [],
+    'identifier_resolver' => null,
+    'metadata_resolver' => null,
+];
