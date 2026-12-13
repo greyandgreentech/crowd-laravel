@@ -10,17 +10,14 @@ Crowd Laravel reports authenticated user activity from Laravel applications to C
 
 ## Installation
 
-> The package is currently staged in the [verification checkout](.crowd-verification/). The commands below apply after the package is finalized at the repository root. They use the intended vendor and namespace based on the adjacent Crowd repository’s owner.
-
-The package supports Laravel's automatic package discovery. Until the package is available through your Composer repositories, configure a path repository pointing to your local checkout. For example, with the Laravel app and the package checked out side by side:
+To install v0.0.1 directly from GitHub, run these commands in your Laravel application. Skip the first command if your Composer repositories already provide Crowd Laravel.
 
 ```bash
-composer config repositories.crowd '{"type":"path","url":"../crowd-laravel","options":{"versions":{"greyandgreentech/crowd-laravel":"dev-main"}}}'
-composer require greyandgreentech/crowd-laravel:dev-main
-php artisan vendor:publish --tag=crowd-laravel-config
+composer config repositories.crowd vcs https://github.com/greyandgreentech/crowd-laravel.git
+composer require greyandgreentech/crowd-laravel:0.0.1
 ```
 
-Once your Composer repository provides a tagged version, install with `composer require greyandgreentech/crowd-laravel`. Publishing the config is optional and gives you access to settings such as guards and resolvers.
+Laravel discovers the package automatically. Set `CROWD_URL` and `CROWD_TOKEN` in your application's environment. To customize guards, resolvers, or retry settings, publish the configuration file with `php artisan vendor:publish --tag=crowd-laravel-config`.
 
 ## Configuration
 
@@ -141,4 +138,4 @@ composer analyse
 
 The Pest and Orchestra Testbench suite uses HTTP fakes and requires no running Crowd instance. For contributions, keep changes focused and include regression coverage for behavior changes. Run the test suite, Pint, and PHPStan before opening a pull request.
 
-See the [draft changelog](.crowd-verification/CHANGELOG.md).
+See the [changelog](CHANGELOG.md) and [MIT license](LICENSE.md).

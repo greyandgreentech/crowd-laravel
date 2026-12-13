@@ -1,5 +1,5 @@
 <?php
 
-use VendorName\Skeleton\Tests\TestCase;
+use GreyAndGreenTech\CrowdLaravel\Tests\TestCase;
 
 uses(TestCase::class)->in(__DIR__);
