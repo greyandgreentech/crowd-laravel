@@ -62,6 +62,7 @@ it('skips disabled and misconfigured integrations', function (string $key, mixed
     ['crowd.url', null],
     ['crowd.token', null],
     ['crowd.token', "invalid\r\nToken"],
+    ['crowd.reporting_mode', 'unknown'],
 ]);
 
 it('honors excluded names and paths', function (string $pattern) {
@@ -197,7 +198,9 @@ it('does not release another request’s lock when a dispatch fails after expiry
         ->and(Crowd::track('1001'))->toBeFalse();
 });
 
-it('writes an encrypted Laravel queue payload and sends activity only when the job runs', function () {
+it('processes encrypted queue payloads in the selected reporting mode', function (string $mode) {
+    $this->freezeSecond();
+    config()->set('crowd.reporting_mode', $mode);
     config()->set('database.default', 'testing');
     Schema::create('jobs', function (Blueprint $table): void {
         $table->id();
@@ -218,6 +221,18 @@ it('writes an encrypted Laravel queue payload and sends activity only when the j
 
     $job->fire();
 
+    if ($mode === 'snapshots') {
+        Http::assertNothingSent();
+        $this->artisan('crowd:snapshot')->assertSuccessful();
+        Http::assertSentCount(1);
+        Http::assertSent(fn (Illuminate\Http\Client\Request $request) => $request->data() === [
+            'active_users' => 1,
+            'recorded_at' => now()->toIso8601ZuluString(),
+        ]);
+
+        return;
+    }
+
     Http::assertSentCount(1);
     Http::assertSent(fn (Illuminate\Http\Client\Request $request) => json_decode($request->body(), true, flags: JSON_THROW_ON_ERROR)['users'][0]['metadata'] === ['role' => 'private-role']);
-});
+})->with(['snapshots', 'activities']);
