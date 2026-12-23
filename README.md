@@ -8,14 +8,13 @@ Use PHP 8.4 or 8.5 with Laravel 12 or 13. The application needs a working asynch
 
 ### Install the package
 
-For a local checkout of this branch next to the application, run these commands from the application directory.
+Run this command from your Laravel application directory.
 
 ```bash
-composer config repositories.crowd path ../crowd-laravel
-composer require "greyandgreentech/crowd-laravel:@dev"
+composer require "greyandgreentech/crowd-laravel:^0.0.2"
 ```
 
-Once v0.0.2 is available in your Composer repository, install it with `composer require "greyandgreentech/crowd-laravel:^0.0.2"`. The v0.0.1 release requires the upgrade steps below.
+If you use v0.0.1, review the [upgrade steps](#upgrade-from-v001) before deploying.
 
 ### Configure the application
 

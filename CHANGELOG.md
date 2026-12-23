@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.0.2 - 2026-12-23
 
 - Count distinct active users in the application cache and send a snapshot every minute by default. Set `CROWD_REPORTING_MODE=activities` to keep the individual reports from v0.0.1.
 - Register `crowd:snapshot` and its schedule automatically. Set `CROWD_AUTO_SCHEDULE=false` to manage the schedule yourself.

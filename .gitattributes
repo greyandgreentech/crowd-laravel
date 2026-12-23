@@ -11,6 +11,7 @@
 /tests              export-ignore
 /workbench          export-ignore
 /.editorconfig      export-ignore
+/.phpactor.json     export-ignore
 /.php_cs.dist.php   export-ignore
 /psalm.xml          export-ignore
 /psalm.xml.dist     export-ignore
