@@ -11,6 +11,10 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
+beforeEach(function () {
+    config()->set('crowd.reporting_mode', 'activities');
+});
+
 it('sends a batch with JSON headers, bearer authentication and UTC timestamps', function () {
     Http::fake(['https://crowd.example.test/api/v1/activities' => Http::response(status: 202)]);
     $date = Carbon::parse('2026-12-10T09:30:00+08:00');

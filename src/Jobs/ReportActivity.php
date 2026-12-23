@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GreyAndGreenTech\CrowdLaravel\Jobs;
 
+use GreyAndGreenTech\CrowdLaravel\ActiveUsers;
 use GreyAndGreenTech\CrowdLaravel\Client\CrowdClient;
 use GreyAndGreenTech\CrowdLaravel\Data\ActivityData;
 use GreyAndGreenTech\CrowdLaravel\Exceptions\DeliveryException;
@@ -18,7 +19,10 @@ final class ReportActivity implements ShouldBeEncrypted, ShouldQueue
     use InteractsWithQueue;
     use Queueable;
 
-    public function __construct(public readonly ActivityData $activity) {}
+    public function __construct(
+        public readonly ActivityData $activity,
+        private readonly ?string $integration = null,
+    ) {}
 
     public function tries(): int
     {
@@ -29,7 +33,14 @@ final class ReportActivity implements ShouldBeEncrypted, ShouldQueue
     {
         $expiresAt = $this->activity->timestamp + max(1, (int) config('crowd.max_report_age'));
 
-        if (! config('crowd.enabled') || now()->timestamp >= $expiresAt) {
+        if (! config('crowd.enabled') || ! $client->configured() || now()->timestamp >= $expiresAt
+            || (isset($this->integration) && $this->integration !== $client->integrationKey())) {
+            return;
+        }
+
+        if (config('crowd.reporting_mode') === 'snapshots') {
+            app(ActiveUsers::class)->record($this->activity);
+
             return;
         }
 

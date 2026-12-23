@@ -1,23 +1,58 @@
 # Crowd Laravel
 
-Crowd Laravel reports authenticated user activity from Laravel applications to Crowd, a centralized activity monitoring and analytics platform. Add the middleware to the routes you want to monitor, or record activity manually from application code. Crowd calculates concurrency, builds snapshots, and maintains history.
+Crowd Laravel counts distinct authenticated users active in the last five minutes. Every minute it sends Crowd a snapshot containing only the count and a UTC timestamp. The package registers the command, schedule and middleware alias through Laravel package discovery.
 
-## Requirements
+## Quick start
 
-- PHP 8.4 or 8.5 and Laravel 12 or 13
-- An asynchronous Laravel queue connection and a running worker
-- A Laravel cache store that supports atomic locks
+Use PHP 8.4 or 8.5 with Laravel 12 or 13. The application needs a working asynchronous queue, a persistent cache with atomic locks, and Laravel's scheduler.
 
-## Installation
+### Install the package
 
-To install v0.0.1 directly from GitHub, run these commands in your Laravel application. Skip the first command if your Composer repositories already provide Crowd Laravel.
+For a local checkout of this branch next to the application, run these commands from the application directory.
 
 ```bash
-composer config repositories.crowd vcs https://github.com/greyandgreentech/crowd-laravel.git
-composer require greyandgreentech/crowd-laravel:0.0.1
+composer config repositories.crowd path ../crowd-laravel
+composer require "greyandgreentech/crowd-laravel:@dev"
 ```
 
-Laravel discovers the package automatically. Set `CROWD_URL` and `CROWD_TOKEN` in your application's environment. To customize guards, resolvers, or retry settings, publish the configuration file with `php artisan vendor:publish --tag=crowd-laravel-config`.
+Once v0.0.2 is available in your Composer repository, install it with `composer require "greyandgreentech/crowd-laravel:^0.0.2"`. The v0.0.1 release requires the upgrade steps below.
+
+### Configure the application
+
+Add these settings to the application's `.env`. Use the Crowd base URL and an environment token with the `activity-snapshots:write` ability. The example tracks authenticated web requests and uses a dedicated database queue.
+
+```dotenv
+CROWD_URL=https://crowd.example.com
+CROWD_TOKEN=your-environment-token
+CROWD_MIDDLEWARE_GROUPS=web
+CROWD_QUEUE_CONNECTION=database
+CROWD_QUEUE=crowd
+```
+
+If an existing worker consumes the application's default asynchronous queue, omit the last two lines. With the database driver, ensure the application's `jobs` table exists. Crowd needs no additional tables. Rebuild cached configuration and restart long-running workers after changing settings.
+
+### Run the worker and scheduler
+
+For the example above, run these commands in separate terminals during development. Reuse existing workers and schedulers if they already cover these tasks.
+
+```bash
+php artisan queue:work database --queue=crowd
+php artisan schedule:work
+```
+
+In production, supervise the worker and run Laravel's `php artisan schedule:run` every minute. The package schedules `crowd:snapshot` automatically when snapshot tracking is enabled and the URL and token are configured. You can leave `routes/console.php` and the console kernel unchanged.
+
+### Verify the integration
+
+1. Run `php artisan schedule:list` and look for one `crowd:snapshot` entry.
+2. Sign in and visit a monitored route. Confirm a worker processes `ReportActivity`.
+3. Run `php artisan crowd:snapshot` to send a real snapshot immediately, or wait for the next scheduled run. The command prints the count and HTTP status on success.
+
+## Upgrade from v0.0.1
+
+- Update the Composer requirement to a version with snapshot support. If your app has its own snapshot adapter, remove its `ReportActivity` bus mapping, local activity collector, `crowd:snapshot` command and scheduled entry in the same deployment. The package job now records activity directly.
+- Keep your existing route middleware or set `CROWD_MIDDLEWARE_GROUPS`. The package starts a fresh active-user window. Drain old jobs before switching credentials and restart the workers after deployment.
+- For a server that accepts individual activity reports at `/api/v1/activities`, set `CROWD_REPORTING_MODE=activities` to retain v0.0.1 delivery. This disables automatic snapshots and sends user identifiers and optional metadata.
 
 ## Configuration
 
@@ -26,21 +61,23 @@ Laravel discovers the package automatically. Set `CROWD_URL` and `CROWD_TOKEN` i
 | `CROWD_ENABLED` | `true` | Enables activity tracking and queued delivery. |
 | `CROWD_URL` | Unset | Crowd base URL. Use HTTPS outside Laravel's `local` and `testing` environments. |
 | `CROWD_TOKEN` | Unset | Crowd environment access token. |
+| `CROWD_MIDDLEWARE_GROUPS` | Unset | Comma-separated existing middleware groups, such as `web` or `web,api`. Guests and unknown groups are skipped. |
+| `CROWD_REPORTING_MODE` | `snapshots` | Use `snapshots` for active counts or `activities` for individual reports. |
+| `CROWD_ACTIVE_WINDOW` | `300` | Seconds a user stays active after the most recent recorded activity. |
+| `CROWD_AUTO_SCHEDULE` | `true` | Set to `false` to schedule snapshots yourself. The manual command remains available. |
 | `CROWD_REPORTING_INTERVAL` | `60` | Minimum seconds between queued reports for the same user and integration. |
-| `CROWD_CACHE_STORE` | App default | Laravel cache store used for activity throttling. |
+| `CROWD_CACHE_STORE` | App default | Cache store shared by the application, workers and scheduler for throttling and counting. |
 | `CROWD_QUEUE_CONNECTION` | App default | Laravel asynchronous queue connection. |
 | `CROWD_QUEUE` | `default` | Queue name the worker must consume. |
 | `CROWD_CONNECT_TIMEOUT` | `2` | HTTP connection timeout in seconds. |
 | `CROWD_TIMEOUT` | `5` | Total HTTP request timeout in seconds. |
 | `CROWD_MAX_REPORT_AGE` | `300` | Maximum report age in seconds, including queue wait time. |
 
-In `config/crowd.php`, set `retry_attempts` and `retry_backoff` to configure delivery. The defaults allow four total attempts with 5-, 10-, and 20-second delays. If you configure additional attempts, the final delay repeats. Set `excluded_routes` to a list of route-name or request-path patterns, such as `health.*` or `internal/*`.
+Keep the per-user reporting interval shorter than the active window. To customize guards, route exclusions or resolvers, publish the optional configuration with `php artisan vendor:publish --tag=crowd-laravel-config`. Set `excluded_routes` to route-name or request-path patterns such as `health.*` or `internal/*`.
 
-Refresh the application's configuration cache and restart queue workers after changing settings. Drain or discard pending activity jobs before pointing existing workers at a different Crowd environment. Pending jobs use the worker's current endpoint and token.
+## Monitor specific routes
 
-## Monitor routes
-
-Place `crowd` after authentication on routes or route groups.
+For group-wide tracking, `CROWD_MIDDLEWARE_GROUPS=web` works with both `bootstrap/app.php` and older HTTP kernels. For finer control, leave the variable unset and place the `crowd` alias after authentication. This is useful for token-authenticated APIs where the route selects the guard.
 
 ```php
 Route::middleware(['auth', 'crowd'])->group(function () {
@@ -48,21 +85,9 @@ Route::middleware(['auth', 'crowd'])->group(function () {
 });
 ```
 
-In Laravel 12 and 13, add the alias to a middleware group in the existing `withMiddleware` callback in `bootstrap/app.php`. This example appends Crowd to the `web` group, where session middleware has already run. Crowd skips guests.
-
-```php
-use Illuminate\Foundation\Configuration\Middleware;
-
-->withMiddleware(function (Middleware $middleware): void {
-    $middleware->appendToGroup('web', 'crowd');
-})
-```
-
-If your upgraded app still uses an HTTP kernel, append `'crowd'` to the relevant group's list in `App\Http\Kernel::$middlewareGroups`.
-
 ## Authentication, identity, and metadata
 
-The `guards` setting defaults to `[null]`, which uses Laravel's default guard. Set it to an ordered list such as `['subscriber', 'staff']` to use the first guard with an authenticated user. The default external identifier is the string form of `getAuthIdentifier()` and supports integers, UUIDs, ULIDs, and other strings. Crowd identifies users by environment and external identifier. If your guards or user models share ID ranges, return an identifier such as `staff:1001`.
+The `guards` setting defaults to `[null]`, which uses Laravel's default guard. Set it to an ordered list such as `['subscriber', 'staff']` to use the first guard with an authenticated user. The default external identifier is the string form of `getAuthIdentifier()` and supports integers, UUIDs, ULIDs, and other strings. The worker uses a keyed hash of this identifier to count each user once per environment. If your guards or user models share ID ranges, return an identifier such as `staff:1001`.
 
 Set `identifier_resolver` and `metadata_resolver` in `config/crowd.php` to container-resolvable class names. Laravel can inject dependencies into the resolver constructors. These classes are standalone examples:
 
@@ -89,7 +114,7 @@ final class CrowdMetadata implements UserMetadataResolver
 }
 ```
 
-Without a resolver, middleware sends only the external ID and activity timestamp. Metadata must contain arrays and JSON scalar values and fit within 4 KiB when JSON-encoded. External IDs may contain up to 512 UTF-8 bytes. Keep identifiers opaque and explicitly allowlist metadata fields. Keep names, email addresses, IP addresses, request bodies, passwords, tokens, and session identifiers out of metadata. Crowd encrypts activity jobs using Laravel's application key and omits response bodies, credentials, and user data from its diagnostics.
+Snapshot mode ignores metadata when counting users. Only individual reporting mode includes identifiers and metadata in HTTP requests. Metadata must contain arrays and JSON scalar values and fit within 4 KiB when JSON-encoded. External IDs may contain up to 512 UTF-8 bytes. Keep identifiers opaque and explicitly allowlist metadata fields. Keep names, email addresses, IP addresses, request bodies, passwords, tokens, and session identifiers out of metadata. Crowd encrypts activity jobs using Laravel's application key and omits response bodies, credentials, and user data from its diagnostics.
 
 ## Manual activity tracking
 
@@ -104,26 +129,30 @@ Crowd::track('staff:1001', ['role' => 'staff']);
 
 ## Cache and queue behavior
 
-The package requires no additional database tables, migrations, or user model changes. You can reuse the application's existing Laravel infrastructure tables for database-backed cache or queues, including Laravel's cache lock table when using the database cache. Redis is optional. For multi-instance deployments, use the same shared cache store across application instances. The throttle uses expiring locks scoped to the endpoint, environment credential, and external ID. The array store is suitable for tests.
+The middleware and facade enqueue encrypted jobs and make no HTTP requests. A per-user lock throttles activity across both entry points. Cache and dispatch failures leave the application request running. Synchronous, deferred, background and null queue drivers are skipped. Failover queues must use asynchronous connections throughout.
 
-Run a worker on the configured connection and queue:
+The worker records the latest activity time for each user in the configured cache. Repeated or out-of-order jobs cannot move that time backwards. Jobs expire at the configured maximum age. New jobs are dropped if the worker uses a different endpoint, token or reporting mode.
 
-```bash
-php artisan queue:work database --queue=default
-```
-
-Trackers attempt to enqueue activity immediately, including inside an open application transaction. Time-sensitive reports are discarded without sending when they reach the maximum age. Temporary connection failures, HTTP 408, 425, 429, and server errors are retried. The worker uses the larger of the configured delay and a valid `Retry-After` value, as long as another attempt would still be within the age limit. Other HTTP failures stop delivery. Set Laravel's worker timeout above the HTTP timeout and below the queue's visibility timeout or `retry_after`.
-
-Middleware and facade calls perform no Crowd HTTP requests. Synchronous, deferred, background, and null queue drivers are skipped with a diagnostic warning. Failover queues must use asynchronous connections throughout. A cache or dispatch error skips activity and leaves the application request running. A dispatch failure attempts to release its own throttle lock.
+Use the same cache store, prefix and application key for web processes, workers and the scheduler. File cache works on a single host with shared storage. Multiple hosts need shared storage such as Redis or a database. Laravel's array store is only suitable for tests. If multiple servers run the scheduler, share Laravel's scheduler cache too. The scheduled task runs on one server and prevents overlapping runs with a two-minute lock.
 
 ## Crowd API contract
 
-The client sends `POST /api/v1/activities` with Bearer authentication and a JSON object containing a `users` array. Each activity includes an `external_id`, a UTC ISO 8601 `recorded_at` timestamp, and optional `metadata`. Crowd resolves the environment from the token. The client supports batches, and automatic tracking queues one activity per job. Network retries may resend a request when the first response was lost.
+The default command sends a bearer-authenticated `POST /api/v1/activity-snapshots` once per minute, including when the count is zero.
+
+```json
+{"active_users": 12, "recorded_at": "2026-12-23T01:00:00Z"}
+```
+
+The command makes up to three attempts for connection failures and temporary server errors, reusing the original payload. A rate limit or a positive `Retry-After` delay stops immediate retries. The next scheduled run measures a fresh count.
+
+In `activities` mode the worker sends `POST /api/v1/activities` with a `users` array containing `external_id`, `recorded_at` and optional `metadata`. Temporary failures use `retry_attempts` and `retry_backoff` from `config/crowd.php`. The default is four attempts with 5-, 10- and 20-second delays. The worker honors a longer `Retry-After` when the job will still be fresh.
 
 ## Troubleshooting
 
 - **No jobs appear**. Verify the route has the `crowd` middleware, the guard resolves an authenticated user, the route is not excluded, and the endpoint and token are configured.
+- **The schedule is missing**. Check `CROWD_URL`, `CROWD_TOKEN`, `CROWD_ENABLED`, `CROWD_REPORTING_MODE` and `CROWD_AUTO_SCHEDULE`, then refresh the application's configuration cache.
 - **An asynchronous queue warning appears**. Check the configured driver and all failover connections. Start a worker with the same connection and queue name.
+- **Snapshots always show zero**. Check that the worker consumes the configured queue and shares a persistent cache with the scheduler. A successful dispatch only means the job was queued.
 - **Reports are discarded**. Check queue wait time, application and worker clocks, the age limit, credentials, and whether Crowd accepts the configured endpoint and payload.
 - **Multiple application instances send overlapping reports**. Confirm they use the same shared cache store and prefix, and derive the same external identifiers.
 

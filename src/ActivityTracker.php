@@ -34,6 +34,11 @@ final class ActivityTracker
         return (bool) $this->config->get('crowd.enabled') && $this->client->configured();
     }
 
+    public function snapshotsEnabled(): bool
+    {
+        return $this->config->get('crowd.reporting_mode') === 'snapshots' && $this->enabled();
+    }
+
     /** @param array<string, mixed> $metadata */
     public function track(string|int $externalId, array $metadata = []): bool
     {
@@ -62,7 +67,7 @@ final class ActivityTracker
                 return false;
             }
 
-            $integration = hash('sha256', rtrim((string) $this->config->get('crowd.url'), '/')."\0".$this->config->get('crowd.token'));
+            $integration = $this->client->integrationKey();
             $key = 'crowd:activity:'.$integration.':'.hash('sha256', $activity->externalId);
             $lock = $store->lock($key, max(1, (int) $this->config->get('crowd.reporting_interval')));
 
@@ -72,7 +77,7 @@ final class ActivityTracker
 
             try {
                 $this->bus->dispatch(
-                    (new ReportActivity($activity))
+                    (new ReportActivity($activity, $integration))
                         ->onConnection($connection)
                         ->onQueue((string) $this->config->get('crowd.queue'))
                         ->beforeCommit()
